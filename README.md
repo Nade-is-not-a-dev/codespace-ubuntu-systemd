@@ -131,10 +131,43 @@ aman, karena folder host-nya tidak dihapus.
 ```
 docker/Dockerfile                 # ubuntu:latest + systemd + paket inti
 scripts/start-container.sh        # buat / start-ulang container (idempotent)
+scripts/stop-container.sh         # stop container secara bersih (sebelum Codespace di-stop)
 scripts/rebuild-container.sh      # rebuild dari Dockerfile terbaru
 scripts/first-setup.sh            # setup pertama DI DALAM container: nvm + Node + opencode
 workspace-template/AGENTS.md      # template AGENTS.md untuk /tmp/ubuntu-workspace
 ```
+
+## Stop container secara bersih
+
+**Selalu jalankan ini sebelum Codespace di-stop** (dari
+github.com/codespaces, `gh codespace stop`, atau biarin timeout idle):
+
+```bash
+bash scripts/stop-container.sh
+```
+
+Script itu:
+
+1. Kalau container tidak ada / sudah stop → tidak ngapa-ngapain, exit 0.
+2. Kalau jalan → `docker exec ubuntu-dev systemctl poweroff`,
+   tunggu sampai container berhenti (default 30 detik).
+3. Kalau belum berhenti → fallback `docker stop -t 60` (SIGTERM ke
+   systemd, shutdown tertib juga, cuma lebih lambat).
+4. Kalau masih jalan juga → script **tidak** auto-`docker kill`,
+   karena SIGKILL justru yang bikin layer corrupt. Cek manual apa
+   yang menahan shutdown:
+   ```bash
+   docker exec ubuntu-dev systemctl list-jobs
+   docker exec ubuntu-dev journalctl -b -p err --no-pager | tail -30
+   ```
+
+Kenapa ini penting: stop mendadak sudah pernah merusak container
+dan image store (2026-11-28) — `docker start` gagal dengan
+`RWLayer ... is unexpectedly nil`, dan `docker build` gagal dengan
+`content digest ...: not found`. Stop bersih menghindari itu.
+Data di `/root` dan workspace tetap aman di bind mount host, tapi
+data di luar kedua folder itu (writable layer container) hilang
+kalau container harus dihapus dan dibuat ulang.
 
 ### `docker/Dockerfile`
 
@@ -184,6 +217,9 @@ docker exec -it ubuntu-dev bash
 systemctl is-system-running
 systemctl status --no-pager | head -20
 ls -l /dev/kvm
+
+# Stop container secara bersih (SEBELUM Codespace di-stop)
+bash scripts/stop-container.sh
 
 # Rebuild setelah edit docker/Dockerfile (isi /root tetap aman)
 bash scripts/rebuild-container.sh
