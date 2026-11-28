@@ -3,7 +3,8 @@
 #
 # Dijalankan MANUAL di terminal Codespace:
 #   bash scripts/start-container.sh
-# (Sengaja tidak otomatis via postStartCommand — lihat devcontainer.json.)
+# (Sengaja tidak otomatis — repo ini tidak punya devcontainer, jadi
+#  tidak ada postStartCommand yang bisa menahan VS Code.)
 #
 # Idempotent — aman dijalankan berkali-kali:
 #   - kalau container sudah jalan     -> cuma cek status, tidak diapa-apakan

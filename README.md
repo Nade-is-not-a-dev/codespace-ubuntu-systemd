@@ -7,6 +7,12 @@ yang bisa dipakai.
 Pakai repo ini sebagai template: **Use this template → Create a codespace**,
 atau buka repo ini di Codespaces.
 
+**Repo ini tidak punya devcontainer** (tidak ada folder `.devcontainer`).
+Codespace-nya pakai image default Codespaces, sama seperti
+`codespaces-blank` yang kemarin — jadi tidak ada proses build
+devcontainer yang bisa bikin status stuck di "Membuka koneksi jarak
+jauh...".
+
 **Container TIDAK dibuat otomatis.** Sengaja manual — script-nya bisa
 lama di pembuatan pertama (pull image + `apt upgrade`), dan kalau
 dijalankan otomatis, VS Code menunggu sampai selesai dan status kiri
@@ -73,7 +79,6 @@ aman, karena folder host-nya tidak dihapus.
 ## Isi repo
 
 ```
-.devcontainer/devcontainer.json   # Codespace: image (tanpa postStartCommand — manual)
 docker/Dockerfile                 # ubuntu:latest + systemd + paket inti
 scripts/start-container.sh        # buat / start-ulang container (idempotent)
 scripts/rebuild-container.sh      # rebuild dari Dockerfile terbaru
@@ -144,10 +149,10 @@ docker exec -it ubuntu-dev bash /opt/first-setup.sh
 ## Troubleshooting
 
 - **Status kiri bawah stuck di "Membuka koneksi jarak jauh..." / "Building codespace...", creation log kosong**
-  Kemungkinan besar Codespace masih pull image `universal:2-linux`
-  (besar, pertama kali bisa beberapa menit). Sejak versi ini container
-  sudah TIDAK dibuat otomatis — jadi kalau status stuck, itu bukan
-  karena `start-container.sh`, melainkan karena pull image devcontainer.
+  Repo ini sudah tidak punya devcontainer, jadi Codespace pakai image
+  default Codespaces — kalau status stuck, kemungkinan besar masih
+  pull image default itu (pertama kali bisa beberapa menit). Bukan
+  karena `start-container.sh`, karena script itu tidak jalan otomatis.
   Kalau sudah lebih dari ~20 menit dan status di
   `github.com/codespaces` masih `Building` / `Failed`, hapus Codespace
   itu dan buat baru. Kalau statusnya sudah `Available` tapi VS Code
