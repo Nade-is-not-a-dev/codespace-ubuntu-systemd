@@ -1,0 +1,3 @@
+# Tidak ada yang perlu di-ignore untuk template ini.
+# /tmp/ubuntu-root sengaja tidak ada di repo: itu folder host di Codespace,
+# isinya data /root container yang bertahan antar recreate.
