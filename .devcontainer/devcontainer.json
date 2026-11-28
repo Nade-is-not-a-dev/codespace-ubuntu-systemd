@@ -9,7 +9,18 @@
   // Script-nya idempotent: container yang sudah jalan dibiarkan,
   // container yang sudah ada tapi stop di-start ulang, container yang
   // belum ada baru di-build + di-run.
-  "postStartCommand": "bash scripts/start-container.sh",
+  //
+  // PENTING: dijalankan di background (nohup ... &), bukan foreground.
+  // Kalau foreground, VS Code menunggu script selesai dulu sebelum
+  // membuka koneksi — dan script ini bisa makan waktu lama di
+  // pembuatan pertama (pull image ubuntu:latest + apt upgrade +
+  // install paket di Dockerfile). Akibatnya status kiri bawah stuck
+  // di "Membuka koneksi jarak jauh..." dan creation log terlihat kosong,
+  // padahal build sebenarnya masih jalan.
+  // Dengan background, Codespace langsung bisa dibuka, dan progress
+  // build bisa dilihat di terminal dengan:
+  //   tail -f /tmp/start-container.log
+  "postStartCommand": "nohup bash scripts/start-container.sh > /tmp/start-container.log 2>&1 < /dev/null &",
   "customizations": {
     "vscode": {
       "extensions": [

@@ -11,7 +11,10 @@ atau buka repo ini di Codespaces.
 ## Yang terjadi otomatis
 
 1. **Codespace start** → `.devcontainer/devcontainer.json` menjalankan
-   `bash scripts/start-container.sh` sebagai `postStartCommand`.
+   `scripts/start-container.sh` sebagai `postStartCommand`, **di background**
+   (log-nya di `/tmp/start-container.log`). Codespace langsung bisa dibuka,
+   tidak menunggu build container selesai. Cek progress-nya di terminal:
+   `tail -f /tmp/start-container.log`
 2. Script menunggu Docker daemon siap (kadang belum siap di awal start).
 3. Script membuat folder workspace sementara `/tmp/ubuntu-workspace`
    (di-mount sebagai `/root/workspace` di container) dan memastikan
@@ -91,6 +94,23 @@ Variabel env (opsional):
 | `FORCE_REBUILD=1` | — | Hapus container lama, buat baru dari Dockerfile |
 | `CLEAN_ROOT=1` | — | Saat `FORCE_REBUILD`, hapus juga isi `HOST_ROOT` |
 
+## Lihat progress
+
+Karena `postStartCommand` jalan di background, creation log bisa terlihat
+kosong — itu normal. Progress sebenarnya ada di:
+
+```bash
+# Log lengkap start-container.sh (live)
+tail -f /tmp/start-container.log
+
+# Atau cek langsung container-nya
+docker ps
+docker exec ubuntu-dev systemctl is-system-running
+```
+
+Di VS Code, `Codespaces: View Creation Log` hanya menampilkan log
+pembuatan devcontainer-nya, bukan log script background di atas.
+
 ## Pakai manual
 
 ```bash
@@ -117,6 +137,19 @@ docker exec -it ubuntu-dev bash /opt/first-setup.sh
 ```
 
 ## Troubleshooting
+
+- **Status kiri bawah stuck di "Membuka koneksi jarak jauh..." / "Building codespace...", creation log kosong**
+  Kemungkinan besar Codespace masih pull image `universal:2-linux`
+  (besar, pertama kali bisa beberapa menit) atau `postStartCommand`
+  masih build image Ubuntu + `apt upgrade`. Di versi lama repo ini
+  script jalan di foreground, jadi VS Code menunggu sampai selesai.
+  Di versi sekarang script sudah jalan di background — Codespace
+  langsung terbuka dan progress-nya di `tail -f /tmp/start-container.log`.
+  Kalau sudah lebih dari ~20 menit dan status di
+  `github.com/codespaces` masih `Building` / `Failed`, hapus Codespace
+  itu dan buat baru dari repo terbaru. Kalau statusnya sudah
+  `Available` tapi VS Code desktop stuck, coba buka di browser
+  (`Open in browser`) atau `gh codespace ssh` dari terminal lokal.
 
 - **`systemctl is-system-running` = `degraded`, 1 unit failed (`getty@tty1`)**
   Normal di container tanpa tty — unit itu sudah di-mask di Dockerfile
