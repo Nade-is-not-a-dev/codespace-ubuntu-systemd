@@ -49,6 +49,15 @@ Script itu:
    [Setup otomatis pertama](#setup-otomatis-pertama). Saat container
    lama di-start ulang, langkah ini dilewati (hasilnya sudah ada di
    `/root` dan bertahan).
+6. **Otomatis masuk ke shell container** (`docker exec -it ubuntu-dev
+   bash`), kalau script dijalankan di terminal interaktif. Keluar dari
+   shell container dengan `exit` / Ctrl+D, langsung kembali ke prompt
+   terminal Codespace. Lewati langkah ini kalau cuma mau cek status:
+   ```bash
+   NO_SHELL=1 bash scripts/start-container.sh
+   ```
+   Kalau script dijalankan non-interaktif (di-pipe / di-redirect),
+   langkah ini juga dilewati otomatis — `docker exec -it` butuh TTY.
 
 Progress-nya kelihatan langsung di terminal, karena script dijalankan
 manual di foreground.
@@ -207,10 +216,13 @@ docker exec ubuntu-dev systemctl is-system-running
 ## Pakai manual
 
 ```bash
-# Start / buat container
+# Start / buat container — otomatis masuk ke shell container di akhir
 bash scripts/start-container.sh
 
-# Masuk ke container
+# Start / buat container tanpa masuk ke shell (cuma cek status)
+NO_SHELL=1 bash scripts/start-container.sh
+
+# Masuk ke container (kalau tadi dilewati dengan NO_SHELL=1)
 docker exec -it ubuntu-dev bash
 
 # Cek dari dalam container

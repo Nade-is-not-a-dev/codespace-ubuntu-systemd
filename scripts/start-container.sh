@@ -16,6 +16,9 @@
 #     buat ulang. Data aman: /root dan workspace ada di bind mount host,
 #     bukan di writable layer container.
 #   - kalau container belum ada       -> build image, lalu `docker run`
+#   - setelah container siap (dan systemd jalan) -> otomatis masuk ke
+#     shell container (`docker exec -it ubuntu-dev bash`), kalau
+#     dijalankan di terminal interaktif. Lewati dengan NO_SHELL=1.
 #
 # Variabel yang bisa diubah (env):
 #   CONTAINER_NAME  nama container            (default: ubuntu-dev)
@@ -230,9 +233,33 @@ elif [ "$CREATED" = "1" ]; then
 fi
 
 echo
-echo "[start-container] selesai. Masuk ke container dengan:"
-echo "  docker exec -it $CONTAINER_NAME bash"
+echo "[start-container] selesai."
 echo "Workspace sementara (lebih besar, direkomendasikan dipakai): $CONTAINER_WORKSPACE"
 echo "  di host Codespace: $HOST_WORKSPACE"
 echo "Sebelum Codespace di-stop, matikan container dengan bersih:"
 echo "  bash scripts/stop-container.sh"
+
+# --- 9. Masuk ke shell container otomatis ----------------------------------
+# Script ini dijalankan manual di terminal Codespace, jadi setelah
+# container siap langsung masuk ke shell-nya — tidak perlu ketik
+# `docker exec -it ubuntu-dev bash` lagi.
+#   - Hanya kalau stdin/stdout adalah terminal interaktif (TTY).
+#     Kalau script dijalankan non-interaktif (di-pipe, di-redirect,
+#     dari skrip lain), `docker exec -it` akan gagal dengan
+#     "the input device is not a TTY", jadi dilewati.
+#   - Lewati dengan NO_SHELL=1 (misal kalau cuma mau cek status):
+#       NO_SHELL=1 bash scripts/start-container.sh
+# `exec` mengganti proses script ini dengan `docker exec`, jadi saat
+# keluar dari shell container (exit / Ctrl+D) langsung kembali ke
+# prompt terminal Codespace.
+if [ "${NO_SHELL:-0}" = "1" ]; then
+    echo "[start-container] NO_SHELL=1, tidak masuk ke shell container."
+    echo "Masuk manual dengan: docker exec -it $CONTAINER_NAME bash"
+elif [ -t 0 ] && [ -t 1 ]; then
+    echo "[start-container] masuk ke shell container..."
+    echo "Keluar dari shell container dengan: exit / Ctrl+D"
+    exec docker exec -it "$CONTAINER_NAME" bash
+else
+    echo "[start-container] bukan terminal interaktif, tidak masuk ke shell otomatis."
+    echo "Masuk manual dengan: docker exec -it $CONTAINER_NAME bash"
+fi
