@@ -13,7 +13,10 @@ atau buka repo ini di Codespaces.
 1. **Codespace start** → `.devcontainer/devcontainer.json` menjalankan
    `bash scripts/start-container.sh` sebagai `postStartCommand`.
 2. Script menunggu Docker daemon siap (kadang belum siap di awal start).
-3. Script mengecek container `ubuntu-dev`:
+3. Script membuat folder workspace sementara `/tmp/ubuntu-workspace`
+   (di-mount sebagai `/root/workspace` di container) dan memastikan
+   isinya ada `AGENTS.md` — lihat [Workspace sementara](#workspace-sementara).
+4. Script mengecek container `ubuntu-dev`:
    - **Sudah jalan** → dibiarkan, cuma dicek statusnya.
    - **Sudah ada tapi stop** (misal Codespace tadi di-stop) → `docker start`,
      **tanpa rebuild dan tanpa mengulang setup**.
@@ -21,9 +24,37 @@ atau buka repo ini di Codespaces.
      lalu `docker run` dengan `--privileged`, `--cgroupns=host`,
      `/sys/fs/cgroup:/sys/fs/cgroup:rw`, dan `--device=/dev/kvm` kalau
      `/dev/kvm` ada di host.
-4. Script menunggu `systemctl is-system-running` sampai `running`
+5. Script menunggu `systemctl is-system-running` sampai `running`
    (atau `degraded` kalau ada unit yang gagal — lihat Troubleshooting),
    lalu menampilkan statusnya.
+
+## Workspace sementara
+
+| | |
+| --- | --- |
+| Di dalam container | `/root/workspace` |
+| Di host Codespace | `/tmp/ubuntu-workspace` |
+
+Workspace ini **lebih besar dari workspace lain dan direkomendasikan
+untuk dipakai** — gunakan untuk semua pekerjaan utama: build, download
+besar, dan file hasil kerja.
+
+Tapi **sifatnya SEMENTARA**. Isinya bisa hilang saat Codespace dihapus
+atau saat folder `/tmp/ubuntu-workspace` di host dibersihkan. Jadi
+**kalau pekerjaan sudah selesai, pindahkan file penting ke workspace
+lain yang bersifat permanen** (misalnya folder repo Codespace yang
+tersimpan di Git).
+
+`AGENTS.md` di dalam workspace ini menjelaskan hal yang sama — file itu
+dibuat otomatis dari `workspace-template/AGENTS.md` saat Codespace
+di-start, kalau belum ada. Kalau kamu mengeditnya, editanmu tidak akan
+tertimpa di start berikutnya.
+
+Catatan: container lama yang dibuat sebelum fitur ini ada tidak punya
+mount `/root/workspace` (mount tidak bisa ditambah ke container yang
+sudah ada). `start-container.sh` mendeteksi itu dan membuat ulang
+container-nya secara otomatis — isi `/root` dan isi workspace tetap
+aman, karena folder host-nya tidak dihapus.
 
 ## Isi repo
 
@@ -33,6 +64,7 @@ docker/Dockerfile                 # ubuntu:latest + systemd + paket inti
 scripts/start-container.sh        # buat / start-ulang container (idempotent)
 scripts/rebuild-container.sh      # rebuild dari Dockerfile terbaru
 scripts/first-setup.sh            # contoh setup sekali-jalan DI DALAM container
+workspace-template/AGENTS.md      # template AGENTS.md untuk /tmp/ubuntu-workspace
 ```
 
 ### `docker/Dockerfile`
@@ -55,6 +87,7 @@ Variabel env (opsional):
 | `CONTAINER_NAME` | `ubuntu-dev` | Nama container |
 | `IMAGE_NAME` | `ubuntu-systemd` | Nama image hasil build |
 | `HOST_ROOT` | `/tmp/ubuntu-root` | Folder host untuk `/root` container |
+| `HOST_WORKSPACE` | `/tmp/ubuntu-workspace` | Folder host untuk `/root/workspace` container |
 | `FORCE_REBUILD=1` | — | Hapus container lama, buat baru dari Dockerfile |
 | `CLEAN_ROOT=1` | — | Saat `FORCE_REBUILD`, hapus juga isi `HOST_ROOT` |
 

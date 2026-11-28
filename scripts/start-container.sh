@@ -13,6 +13,9 @@
 #   CONTAINER_NAME  nama container            (default: ubuntu-dev)
 #   IMAGE_NAME      nama image hasil build     (default: ubuntu-systemd)
 #   HOST_ROOT       folder host untuk /root    (default: /tmp/ubuntu-root)
+#   HOST_WORKSPACE  folder host untuk workspace sementara
+#                   (default: /tmp/ubuntu-workspace, di-mount sebagai
+#                    /root/workspace di container)
 #   FORCE_REBUILD=1 hapus container lama lalu buat baru dari Dockerfile
 #                   (isi /root tetap aman, karena HOST_ROOT tidak dihapus
 #                    kecuali CLEAN_ROOT=1)
@@ -23,6 +26,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONTAINER_NAME="${CONTAINER_NAME:-ubuntu-dev}"
 IMAGE_NAME="${IMAGE_NAME:-ubuntu-systemd}"
 HOST_ROOT="${HOST_ROOT:-/tmp/ubuntu-root}"
+HOST_WORKSPACE="${HOST_WORKSPACE:-/tmp/ubuntu-workspace}"
+CONTAINER_WORKSPACE="/root/workspace"
 DOCKERFILE_DIR="${DOCKERFILE_DIR:-$REPO_ROOT/docker}"
 
 # --- 1. Tunggu Docker daemon siap ---------------------------------------
@@ -40,7 +45,24 @@ docker info >/dev/null 2>&1 || {
     exit 1
 }
 
-# --- 2. /dev/kvm (opsional tapi penting) ---------------------------------
+# --- 2. Workspace sementara (/tmp/ubuntu-workspace) -----------------------
+# Dibuat di setiap start (jadi kalau foldernya sempat terhapus, dibuat
+# lagi). Isinya AGENTS.md yang menjelaskan: workspace ini lebih besar
+# dari workspace lain dan direkomendasikan dipakai, tapi SEMENTARA —
+# kalau pekerjaan sudah selesai, file penting harus dipindah ke
+# workspace lain yang bersifat permanen.
+# AGENTS.md hanya dibuat kalau belum ada, supaya editanmu tidak tertimpa.
+mkdir -p "$HOST_WORKSPACE"
+if [ ! -f "$HOST_WORKSPACE/AGENTS.md" ]; then
+    if [ -f "$REPO_ROOT/workspace-template/AGENTS.md" ]; then
+        cp "$REPO_ROOT/workspace-template/AGENTS.md" "$HOST_WORKSPACE/AGENTS.md"
+        echo "[start-container] membuat $HOST_WORKSPACE/AGENTS.md dari template."
+    else
+        echo "[start-container] WARNING: template AGENTS.md tidak ditemukan di $REPO_ROOT/workspace-template/." >&2
+    fi
+fi
+
+# --- 3. /dev/kvm (opsional tapi penting) ---------------------------------
 # Kalau /dev/kvm tidak ada di host Codespace, jangan pakai --device —
 # docker run akan gagal total. Container tetap jalan + systemctl tetap
 # jalan, cuma KVM-nya tidak ada (QEMU jatuh ke TCG, lambat).
@@ -52,7 +74,7 @@ else
     echo "[start-container] WARNING: /dev/kvm tidak ada di host ini, container jalan tanpa KVM." >&2
 fi
 
-# --- 3. Rebuild paksa (opsional) ------------------------------------------
+# --- 4. Rebuild paksa (opsional) ------------------------------------------
 if [ "${FORCE_REBUILD:-0}" = "1" ] && docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
     echo "[start-container] FORCE_REBUILD=1, menghapus container lama '$CONTAINER_NAME'..."
     docker rm -f "$CONTAINER_NAME" >/dev/null
@@ -62,7 +84,20 @@ if [ "${FORCE_REBUILD:-0}" = "1" ] && docker ps -a --format '{{.Names}}' | grep 
     fi
 fi
 
-# --- 4. Container sudah ada? ---------------------------------------------
+# --- 5. Container lama tanpa mount workspace? ------------------------------
+# Container yang dibuat sebelum fitur workspace ditambahkan tidak punya
+# mount /root/workspace (mount tidak bisa ditambah ke container yang
+# sudah ada — cuma bisa di `docker run`). Kalau begitu, hapus dan buat
+# ulang. Isi /root tetap aman (HOST_ROOT tidak dihapus), dan isi
+# workspace juga aman (HOST_WORKSPACE tidak dihapus).
+if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
+    if ! docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$CONTAINER_NAME" 2>/dev/null | grep -qx "$CONTAINER_WORKSPACE"; then
+        echo "[start-container] container lama '$CONTAINER_NAME' belum punya mount $CONTAINER_WORKSPACE, membuat ulang..."
+        docker rm -f "$CONTAINER_NAME" >/dev/null
+    fi
+fi
+
+# --- 6. Container sudah ada? ---------------------------------------------
 if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
     if docker ps --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
         echo "[start-container] container '$CONTAINER_NAME' sudah jalan, tidak diapa-apakan."
@@ -91,10 +126,11 @@ else
         -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
         --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
         -v "$HOST_ROOT:/root" \
+        -v "$HOST_WORKSPACE:$CONTAINER_WORKSPACE" \
         "$IMAGE_NAME" >/dev/null
 fi
 
-# --- 5. Tunggu systemd siap -----------------------------------------------
+# --- 7. Tunggu systemd siap -----------------------------------------------
 echo "[start-container] menunggu systemd di dalam container..."
 STATE="unknown"
 for _ in $(seq 1 30); do
@@ -108,6 +144,9 @@ done
 echo "[start-container] systemctl is-system-running: $STATE"
 docker exec "$CONTAINER_NAME" systemctl --failed --no-pager || true
 docker exec "$CONTAINER_NAME" ls -l /dev/kvm 2>/dev/null || echo "[start-container] /dev/kvm tidak ada di dalam container."
+docker exec "$CONTAINER_NAME" ls -l "$CONTAINER_WORKSPACE/AGENTS.md" 2>/dev/null || echo "[start-container] WARNING: $CONTAINER_WORKSPACE/AGENTS.md tidak ditemukan di dalam container." >&2
 echo
 echo "[start-container] selesai. Masuk ke container dengan:"
 echo "  docker exec -it $CONTAINER_NAME bash"
+echo "Workspace sementara (lebih besar, direkomendasikan dipakai): $CONTAINER_WORKSPACE"
+echo "  di host Codespace: $HOST_WORKSPACE"
