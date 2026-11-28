@@ -17,11 +17,21 @@ set -euo pipefail
 export NVM_DIR="$HOME/.nvm"
 
 # 1. nvm (kalau belum ada)
+#    Image ubuntu minimal tidak punya ~/.bashrc, jadi installer nvm
+#    akan mengeluh "Profile not found" dan tidak menambahkan baris
+#    load nvm ke mana-mana. Buat ~/.bashrc dulu supaya installer bisa
+#    menulis ke sana, dan pastikan barisnya ada (supaya `node` /
+#    `opencode` tetap ketemu di shell interaktif berikutnya, bukan
+#    cuma di shell script ini).
+touch "$HOME/.bashrc"
 if [ ! -s "$NVM_DIR/nvm.sh" ]; then
     echo "[first-setup] install nvm..."
     curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.41.0/install.sh | bash
 else
     echo "[first-setup] nvm sudah ada di $NVM_DIR, dilewati."
+fi
+if ! grep -qs 'NVM_DIR' "$HOME/.bashrc"; then
+    printf '\nexport NVM_DIR="$HOME/.nvm"\n[ -s "$NVM_DIR/nvm.sh" ] && \\. "$NVM_DIR/nvm.sh"  # This loads nvm\n' >> "$HOME/.bashrc"
 fi
 # shellcheck disable=SC1091
 . "$NVM_DIR/nvm.sh"
@@ -38,11 +48,16 @@ npm -v
 #    npm 11/12 butuh --allow-scripts agar postinstall opencode (yang
 #    download binary platform-nya) diizinkan jalan. Tanpa flag itu
 #    install "berhasil" tapi binary-nya cuma placeholder.
-#    -v = verbose, sesuai perintah yang diminta.
 #    allow-scripts juga disimpan di config npm user, supaya opencode
 #    tetap bisa update dari dalam aplikasinya (/update) nanti.
+#
+#    PERHATIAN: jangan pakai `-v` di `npm install` — di npm, `-v`
+#    artinya `--version`, BUKAN verbose. `npm install -v ...` cuma
+#    print versi npm (misal "11.20.0"), exit 0, dan TIDAK menginstall
+#    apa-apa — makanya `opencode` sesudahnya jadi "command not found".
+#    Kalau mau verbose, pakai `--loglevel verbose`.
 echo "[first-setup] install opencode..."
-npm install -v -g npm@latest @opencode/cli --allow-scripts=@opencode/cli
+npm install --loglevel verbose -g npm@latest @opencode/cli --allow-scripts=@opencode/cli
 npm config set allow-scripts=@opencode/cli --location=user
 opencode --version
 

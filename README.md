@@ -63,8 +63,12 @@ menjalankan `scripts/first-setup.sh` di dalam container:
    dijadikan default).
 3. Install **opencode CLI** secara global:
    ```bash
-   npm install -v -g npm@latest @opencode/cli --allow-scripts=@opencode/cli
+   npm install --loglevel verbose -g npm@latest @opencode/cli --allow-scripts=@opencode/cli
    ```
+   Jangan pakai `-v` di `npm install` — di npm `-v` artinya `--version`,
+   bukan verbose. `npm install -v ...` cuma print versi npm lalu exit 0
+   tanpa menginstall apa-apa (pernah kejadian: `opencode` jadi
+   "command not found"). Verbose yang benar: `--loglevel verbose`.
    Flag `--allow-scripts` diperlukan di npm 11/12 agar postinstall
    opencode (yang download binary platform-nya) diizinkan jalan, dan
    disimpan juga di config npm user (`npm config set
