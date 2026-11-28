@@ -1,25 +1,33 @@
 # codespace-ubuntu-systemd
 
-Template GitHub Codespace: begitu Codespace dibuat (atau di-start ulang),
-otomatis ada container Docker **Ubuntu (`ubuntu:latest`) + systemd** yang
-jalan di dalamnya, dengan `/dev/kvm` dari host dan `systemctl` yang bisa
-dipakai.
+Template GitHub Codespace untuk container Docker **Ubuntu
+(`ubuntu:latest`) + systemd** dengan `/dev/kvm` dari host dan `systemctl`
+yang bisa dipakai.
 
 Pakai repo ini sebagai template: **Use this template → Create a codespace**,
 atau buka repo ini di Codespaces.
 
-## Yang terjadi otomatis
+**Container TIDAK dibuat otomatis.** Sengaja manual — script-nya bisa
+lama di pembuatan pertama (pull image + `apt upgrade`), dan kalau
+dijalankan otomatis, VS Code menunggu sampai selesai dan status kiri
+bawah stuck di "Membuka koneksi jarak jauh..." dengan creation log yang
+terlihat kosong.
 
-1. **Codespace start** → `.devcontainer/devcontainer.json` menjalankan
-   `scripts/start-container.sh` sebagai `postStartCommand`, **di background**
-   (log-nya di `/tmp/start-container.log`). Codespace langsung bisa dibuka,
-   tidak menunggu build container selesai. Cek progress-nya di terminal:
-   `tail -f /tmp/start-container.log`
-2. Script menunggu Docker daemon siap (kadang belum siap di awal start).
-3. Script membuat folder workspace sementara `/tmp/ubuntu-workspace`
+## Cara pakai (manual)
+
+Di terminal Codespace, dari folder repo ini:
+
+```bash
+bash scripts/start-container.sh
+```
+
+Script itu:
+
+1. Menunggu Docker daemon siap (kadang belum siap di awal start).
+2. Membuat folder workspace sementara `/tmp/ubuntu-workspace`
    (di-mount sebagai `/root/workspace` di container) dan memastikan
    isinya ada `AGENTS.md` — lihat [Workspace sementara](#workspace-sementara).
-4. Script mengecek container `ubuntu-dev`:
+3. Mengecek container `ubuntu-dev`:
    - **Sudah jalan** → dibiarkan, cuma dicek statusnya.
    - **Sudah ada tapi stop** (misal Codespace tadi di-stop) → `docker start`,
      **tanpa rebuild dan tanpa mengulang setup**.
@@ -27,9 +35,12 @@ atau buka repo ini di Codespaces.
      lalu `docker run` dengan `--privileged`, `--cgroupns=host`,
      `/sys/fs/cgroup:/sys/fs/cgroup:rw`, dan `--device=/dev/kvm` kalau
      `/dev/kvm` ada di host.
-5. Script menunggu `systemctl is-system-running` sampai `running`
+4. Menunggu `systemctl is-system-running` sampai `running`
    (atau `degraded` kalau ada unit yang gagal — lihat Troubleshooting),
    lalu menampilkan statusnya.
+
+Progress-nya kelihatan langsung di terminal, karena script dijalankan
+manual di foreground.
 
 ## Workspace sementara
 
@@ -62,7 +73,7 @@ aman, karena folder host-nya tidak dihapus.
 ## Isi repo
 
 ```
-.devcontainer/devcontainer.json   # Codespace: image + postStartCommand
+.devcontainer/devcontainer.json   # Codespace: image (tanpa postStartCommand — manual)
 docker/Dockerfile                 # ubuntu:latest + systemd + paket inti
 scripts/start-container.sh        # buat / start-ulang container (idempotent)
 scripts/rebuild-container.sh      # rebuild dari Dockerfile terbaru
@@ -96,25 +107,19 @@ Variabel env (opsional):
 
 ## Lihat progress
 
-Karena `postStartCommand` jalan di background, creation log bisa terlihat
-kosong — itu normal. Progress sebenarnya ada di:
+Script dijalankan manual di foreground, jadi progress-nya kelihatan
+langsung di terminal tempat kamu menjalankannya. Kalau mau cek lagi
+setelah script selesai:
 
 ```bash
-# Log lengkap start-container.sh (live)
-tail -f /tmp/start-container.log
-
-# Atau cek langsung container-nya
 docker ps
 docker exec ubuntu-dev systemctl is-system-running
 ```
 
-Di VS Code, `Codespaces: View Creation Log` hanya menampilkan log
-pembuatan devcontainer-nya, bukan log script background di atas.
-
 ## Pakai manual
 
 ```bash
-# Start / buat container (sama seperti yang dijalankan otomatis)
+# Start / buat container
 bash scripts/start-container.sh
 
 # Masuk ke container
@@ -140,16 +145,14 @@ docker exec -it ubuntu-dev bash /opt/first-setup.sh
 
 - **Status kiri bawah stuck di "Membuka koneksi jarak jauh..." / "Building codespace...", creation log kosong**
   Kemungkinan besar Codespace masih pull image `universal:2-linux`
-  (besar, pertama kali bisa beberapa menit) atau `postStartCommand`
-  masih build image Ubuntu + `apt upgrade`. Di versi lama repo ini
-  script jalan di foreground, jadi VS Code menunggu sampai selesai.
-  Di versi sekarang script sudah jalan di background — Codespace
-  langsung terbuka dan progress-nya di `tail -f /tmp/start-container.log`.
+  (besar, pertama kali bisa beberapa menit). Sejak versi ini container
+  sudah TIDAK dibuat otomatis — jadi kalau status stuck, itu bukan
+  karena `start-container.sh`, melainkan karena pull image devcontainer.
   Kalau sudah lebih dari ~20 menit dan status di
   `github.com/codespaces` masih `Building` / `Failed`, hapus Codespace
-  itu dan buat baru dari repo terbaru. Kalau statusnya sudah
-  `Available` tapi VS Code desktop stuck, coba buka di browser
-  (`Open in browser`) atau `gh codespace ssh` dari terminal lokal.
+  itu dan buat baru. Kalau statusnya sudah `Available` tapi VS Code
+  desktop stuck, coba buka di browser (`Open in browser`) atau
+  `gh codespace ssh` dari terminal lokal.
 
 - **`systemctl is-system-running` = `degraded`, 1 unit failed (`getty@tty1`)**
   Normal di container tanpa tty — unit itu sudah di-mask di Dockerfile

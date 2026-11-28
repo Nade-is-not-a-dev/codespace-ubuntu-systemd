@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Start (atau buat) container Ubuntu + systemd di dalam Codespace.
 #
-# Idempotent — aman dijalankan berkali-kali (dipakai sebagai
-# postStartCommand di .devcontainer/devcontainer.json):
+# Dijalankan MANUAL di terminal Codespace:
+#   bash scripts/start-container.sh
+# (Sengaja tidak otomatis via postStartCommand — lihat devcontainer.json.)
+#
+# Idempotent — aman dijalankan berkali-kali:
 #   - kalau container sudah jalan     -> cuma cek status, tidak diapa-apakan
 #   - kalau container sudah ada tapi stop (misal Codespace di-stop
 #     lalu di-start lagi)             -> `docker start`, tanpa rebuild
@@ -31,7 +34,7 @@ CONTAINER_WORKSPACE="/root/workspace"
 DOCKERFILE_DIR="${DOCKERFILE_DIR:-$REPO_ROOT/docker}"
 
 # --- 1. Tunggu Docker daemon siap ---------------------------------------
-# Di Codespace, daemon kadang belum siap saat postStartCommand jalan.
+# Di Codespace, daemon kadang belum siap saat Codespace baru dibuka.
 for _ in $(seq 1 30); do
     if docker info >/dev/null 2>&1; then
         break
