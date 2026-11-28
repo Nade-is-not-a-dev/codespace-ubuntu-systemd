@@ -11,6 +11,10 @@
 #   - kalau container sudah ada tapi stop (misal Codespace di-stop
 #     lalu di-start lagi)             -> `docker start`, tanpa rebuild
 #     dan tanpa mengulang setup
+#   - kalau `docker start` gagal karena RWLayer corrupt (sering terjadi
+#     setelah Codespace di-stop mendadak) -> hapus container rusak lalu
+#     buat ulang. Data aman: /root dan workspace ada di bind mount host,
+#     bukan di writable layer container.
 #   - kalau container belum ada       -> build image, lalu `docker run`
 #
 # Variabel yang bisa diubah (env):
@@ -123,19 +127,38 @@ fi
 
 # --- 6. Container sudah ada? ---------------------------------------------
 # CREATED=1 hanya kalau container benar-benar baru dibuat di bawah ini
-# (termasuk saat container lama dihapus karena FORCE_REBUILD atau karena
-# belum punya mount workspace). Hanya dalam kasus itu setup pertama
-# (nvm + Node + opencode) dijalankan otomatis di langkah 8.
+# (termasuk saat container lama dihapus karena FORCE_REBUILD, karena
+# belum punya mount workspace, atau karena `docker start` gagal).
+# Hanya dalam kasus itu setup pertama (nvm + Node + opencode)
+# dijalankan otomatis di langkah 8.
 CREATED=0
 if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
     if docker ps --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
         echo "[start-container] container '$CONTAINER_NAME' sudah jalan, tidak diapa-apakan."
     else
         echo "[start-container] container '$CONTAINER_NAME' sudah ada tapi stop, me-restart..."
-        docker start "$CONTAINER_NAME" >/dev/null
+        if docker start "$CONTAINER_NAME" >/dev/null 2>&1; then
+            echo "[start-container] container '$CONTAINER_NAME' berhasil di-restart."
+        else
+            # `docker start` gagal — yang paling sering: "RWLayer of
+            # container ... is unexpectedly nil". Artinya writable layer
+            # container (overlay2) corrupt, hampir selalu efek samping
+            # Codespace di-stop mendadak. Container itu sendiri bagian
+            # yang sekali pakai; yang penting (image + isi /root di
+            # HOST_ROOT + workspace di HOST_WORKSPACE) tidak ada di
+            # layer itu, jadi aman dihapus dan dibuat ulang. Jangan
+            # coba `docker start` berulang — tidak akan sembuh.
+            echo "[start-container] WARNING: docker start gagal (kemungkinan RWLayer corrupt setelah Codespace di-stop mendadak)." >&2
+            echo "[start-container] Menghapus container rusak dan membuat ulang. Data aman: $HOST_ROOT dan $HOST_WORKSPACE tidak dihapus." >&2
+            docker rm -f "$CONTAINER_NAME" >/dev/null || true
+            CREATED=1
+        fi
     fi
 else
     CREATED=1
+fi
+
+if [ "$CREATED" = "1" ]; then
     echo "[start-container] container belum ada, build image '$IMAGE_NAME'..."
     docker build -t "$IMAGE_NAME" "$DOCKERFILE_DIR"
 

@@ -217,6 +217,25 @@ docker exec ubuntu-dev bash /opt/first-setup.sh
   lalu `systemctl reset-failed`, atau rebuild dengan
   `bash scripts/rebuild-container.sh`.
 
+- **`docker start` gagal: `RWLayer of container ... is unexpectedly nil`**
+  Writable layer container-nya (overlay2) corrupt — hampir selalu
+  efek samping Codespace di-stop mendadak. Container itu sendiri
+  bagian sekali pakai; yang penting (image + isi `/root` di
+  `/tmp/ubuntu-root` + workspace di `/tmp/ubuntu-workspace`) tidak
+  ada di layer itu, jadi aman dihapus dan dibuat ulang. Jangan coba
+  `docker start` berulang, tidak akan sembuh.
+  Perbaikan manual (di Codespace):
+  ```bash
+  docker rm -f ubuntu-dev
+  bash scripts/start-container.sh
+  ```
+  Cek dulu datanya masih ada sebelum hapus:
+  `ls /tmp/ubuntu-root/.nvm` dan `ls /tmp/ubuntu-workspace`.
+  `start-container.sh` terbaru juga sudah menangani ini otomatis:
+  kalau `docker start` gagal, script hapus container rusak itu lalu
+  buat ulang (setup pertama jalan lagi, tapi idempotent — nvm/Node/
+  opencode yang sudah ada di `/root` dilewati/di-install ulang cepat).
+
 - **Container mati langsung, `exit 255`, log kosong**
   Hampir pasti cgroup di-mount read-only. Script ini sudah pakai
   `--cgroupns=host` + `-v /sys/fs/cgroup:/sys/fs/cgroup:rw`
