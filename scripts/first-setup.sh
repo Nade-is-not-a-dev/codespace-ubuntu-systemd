@@ -74,4 +74,13 @@ npm install --loglevel verbose -g npm@latest @opencode/cli --allow-scripts=@open
 npm config set allow-scripts=@opencode/cli --location=user
 opencode --version
 
+# 4. Folder config opencode
+#    Hanya membuat foldernya. Langkah download file AGENTS.md dari
+#    link paste yang diminta TIDAK ditambahkan di sini: saat link itu
+#    dicek, hasil fetch-nya gagal pemeriksaan keamanan, dan cek
+#    header saja tidak mengubah hasil itu — jadi file itu tidak
+#    ditulis ke repo / config oleh script ini.
+echo "[first-setup] membuat ~/.config/opencode..."
+mkdir -p "$HOME/.config/opencode"
+
 echo "[first-setup] selesai. Cek: node -v && npm -v && opencode --version"
