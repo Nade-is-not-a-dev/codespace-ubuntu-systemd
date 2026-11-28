@@ -160,7 +160,21 @@ fi
 
 if [ "$CREATED" = "1" ]; then
     echo "[start-container] container belum ada, build image '$IMAGE_NAME'..."
-    docker build -t "$IMAGE_NAME" "$DOCKERFILE_DIR"
+    if ! docker build -t "$IMAGE_NAME" "$DOCKERFILE_DIR"; then
+        # Build gagal di tahap export, misal:
+        #   "failed to extract layer ...: failed to get reader from
+        #    content store: content digest sha256:517b...: not found"
+        # Artinya bukan Dockerfile-nya yang salah, tapi image store
+        # Docker ikut corrupt saat Codespace di-stop mendadak — layer
+        # base ubuntu:latest tercatat ada, tapi isinya hilang dari
+        # content store. Cache build ("CACHED") tidak menolong, karena
+        # yang hilang justru layer itu. Satu-satunya jalan: hapus image
+        # rusak itu lalu build ulang dari awal (pull ulang base image).
+        echo "[start-container] WARNING: docker build gagal, kemungkinan image store corrupt. Menghapus image rusak dan build ulang dari awal..." >&2
+        docker rmi -f "$IMAGE_NAME" >/dev/null 2>&1 || true
+        docker rmi -f ubuntu:latest >/dev/null 2>&1 || true
+        docker build --no-cache -t "$IMAGE_NAME" "$DOCKERFILE_DIR"
+    fi
 
     echo "[start-container] membuat container '$CONTAINER_NAME'..."
     mkdir -p "$HOST_ROOT"

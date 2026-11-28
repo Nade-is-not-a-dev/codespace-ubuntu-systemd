@@ -236,6 +236,21 @@ docker exec ubuntu-dev bash /opt/first-setup.sh
   buat ulang (setup pertama jalan lagi, tapi idempotent — nvm/Node/
   opencode yang sudah ada di `/root` dilewati/di-install ulang cepat).
 
+- **`docker build` gagal di export: `failed to extract layer ...: content digest sha256:...: not found`**
+  Bukan Dockerfile-nya yang salah. Image store Docker ikut corrupt
+  saat Codespace di-stop mendadak — layer base `ubuntu:latest`
+  tercatat ada, tapi isinya hilang dari content store. Build yang
+  pakai cache (`CACHED`) tetap gagal di tahap export karena layer
+  itu yang hilang.
+  Perbaikan manual (di Codespace):
+  ```bash
+  docker rmi -f ubuntu-systemd ubuntu:latest
+  bash scripts/start-container.sh
+  ```
+  `start-container.sh` terbaru juga sudah menangani ini otomatis:
+  kalau build pertama gagal, script hapus image rusak itu lalu
+  build ulang dengan `--no-cache` (pull ulang base image).
+
 - **Container mati langsung, `exit 255`, log kosong**
   Hampir pasti cgroup di-mount read-only. Script ini sudah pakai
   `--cgroupns=host` + `-v /sys/fs/cgroup:/sys/fs/cgroup:rw`
