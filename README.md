@@ -44,9 +44,55 @@ Script itu:
 4. Menunggu `systemctl is-system-running` sampai `running`
    (atau `degraded` kalau ada unit yang gagal — lihat Troubleshooting),
    lalu menampilkan statusnya.
+5. **Hanya saat container baru dibuat**, menjalankan setup pertama di
+   dalam container secara otomatis — lihat
+   [Setup otomatis pertama](#setup-otomatis-pertama). Saat container
+   lama di-start ulang, langkah ini dilewati (hasilnya sudah ada di
+   `/root` dan bertahan).
 
 Progress-nya kelihatan langsung di terminal, karena script dijalankan
 manual di foreground.
+
+## Setup otomatis pertama
+
+Saat container pertama kali dibuat, `start-container.sh` otomatis
+menjalankan `scripts/first-setup.sh` di dalam container:
+
+1. Install **nvm** (v0.41.0) ke `~/.nvm`.
+2. Install **Node.js terbaru** via nvm (`nvm install node`,
+   dijadikan default).
+3. Install **opencode CLI** secara global:
+   ```bash
+   npm install -v -g npm@latest @opencode/cli --allow-scripts=@opencode/cli
+   ```
+   Flag `--allow-scripts` diperlukan di npm 11/12 agar postinstall
+   opencode (yang download binary platform-nya) diizinkan jalan, dan
+   disimpan juga di config npm user (`npm config set
+   allow-scripts=@opencode/cli`) supaya opencode tetap bisa update
+   dari dalam aplikasi (`/update`) nanti.
+
+Setup ini sengaja **tidak** ada di Dockerfile: nvm install ke
+`$HOME/.nvm` (= `/root`), dan isi `/root` dari image tertutup bind
+mount `-v /tmp/ubuntu-root:/root` saat `docker run`. Hasil setup
+mendarat di `/root` (bind mount ke `/tmp/ubuntu-root` di host), jadi
+bertahan saat container di-recreate.
+
+Lewati setup otomatis (container tetap dibuat, setup bisa dijalankan
+manual nanti):
+
+```bash
+SKIP_FIRST_SETUP=1 bash scripts/start-container.sh
+```
+
+Jalankan setup manual kapan saja (idempotent — nvm/Node/opencode yang
+sudah ada dilewati / di-install ulang dengan aman):
+
+```bash
+docker cp scripts/first-setup.sh ubuntu-dev:/opt/first-setup.sh
+docker exec ubuntu-dev bash /opt/first-setup.sh
+```
+
+Terakhir, cek di dalam container: `node -v && npm -v && opencode --version`
 
 ## Workspace sementara
 
@@ -82,7 +128,7 @@ aman, karena folder host-nya tidak dihapus.
 docker/Dockerfile                 # ubuntu:latest + systemd + paket inti
 scripts/start-container.sh        # buat / start-ulang container (idempotent)
 scripts/rebuild-container.sh      # rebuild dari Dockerfile terbaru
-scripts/first-setup.sh            # contoh setup sekali-jalan DI DALAM container
+scripts/first-setup.sh            # setup pertama DI DALAM container: nvm + Node + opencode
 workspace-template/AGENTS.md      # template AGENTS.md untuk /tmp/ubuntu-workspace
 ```
 
@@ -141,9 +187,10 @@ bash scripts/rebuild-container.sh
 # Rebuild + hapus isi /root juga
 CLEAN_ROOT=1 bash scripts/rebuild-container.sh
 
-# Setup sekali-jalan di dalam container (edit dulu file-nya!)
+# Setup pertama di dalam container (jalan otomatis saat container baru
+# dibuat, atau manual seperti ini kalau dilewati dengan SKIP_FIRST_SETUP=1)
 docker cp scripts/first-setup.sh ubuntu-dev:/opt/first-setup.sh
-docker exec -it ubuntu-dev bash /opt/first-setup.sh
+docker exec ubuntu-dev bash /opt/first-setup.sh
 ```
 
 ## Troubleshooting

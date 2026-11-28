@@ -24,6 +24,11 @@
 #                   (isi /root tetap aman, karena HOST_ROOT tidak dihapus
 #                    kecuali CLEAN_ROOT=1)
 #   CLEAN_ROOT=1    saat FORCE_REBUILD, hapus juga isi HOST_ROOT
+#   SKIP_FIRST_SETUP=1 jangan jalankan setup pertama (nvm + Node +
+#                   opencode) di dalam container — container tetap
+#                   dibuat, setup bisa dijalankan manual nanti:
+#                   docker cp scripts/first-setup.sh ubuntu-dev:/opt/first-setup.sh
+#                   docker exec ubuntu-dev bash /opt/first-setup.sh
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -102,6 +107,11 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
 fi
 
 # --- 6. Container sudah ada? ---------------------------------------------
+# CREATED=1 hanya kalau container benar-benar baru dibuat di bawah ini
+# (termasuk saat container lama dihapus karena FORCE_REBUILD atau karena
+# belum punya mount workspace). Hanya dalam kasus itu setup pertama
+# (nvm + Node + opencode) dijalankan otomatis di langkah 8.
+CREATED=0
 if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
     if docker ps --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
         echo "[start-container] container '$CONTAINER_NAME' sudah jalan, tidak diapa-apakan."
@@ -110,6 +120,7 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
         docker start "$CONTAINER_NAME" >/dev/null
     fi
 else
+    CREATED=1
     echo "[start-container] container belum ada, build image '$IMAGE_NAME'..."
     docker build -t "$IMAGE_NAME" "$DOCKERFILE_DIR"
 
@@ -149,6 +160,23 @@ echo "[start-container] systemctl is-system-running: $STATE"
 docker exec "$CONTAINER_NAME" systemctl --failed --no-pager || true
 docker exec "$CONTAINER_NAME" ls -l /dev/kvm 2>/dev/null || echo "[start-container] /dev/kvm tidak ada di dalam container."
 docker exec "$CONTAINER_NAME" ls -l "$CONTAINER_WORKSPACE/AGENTS.md" 2>/dev/null || echo "[start-container] WARNING: $CONTAINER_WORKSPACE/AGENTS.md tidak ditemukan di dalam container." >&2
+
+# --- 8. Setup pertama (hanya saat container baru dibuat) -------------------
+# Otomatis install nvm, Node.js terbaru via nvm, lalu opencode CLI.
+# Tidak dijalankan saat container lama di-start ulang — hasilnya sudah
+# ada di /root (bind mount ke HOST_ROOT) dan bertahan antar start.
+# Sengaja TIDAK di Dockerfile: nvm install ke $HOME/.nvm (= /root),
+# dan isi /root dari image tertutup bind mount saat `docker run`.
+if [ "$CREATED" = "1" ] && [ "${SKIP_FIRST_SETUP:-0}" != "1" ]; then
+    echo "[start-container] setup pertama di dalam container (nvm + Node + opencode, bisa beberapa menit)..."
+    docker cp "$REPO_ROOT/scripts/first-setup.sh" "$CONTAINER_NAME:/opt/first-setup.sh"
+    docker exec "$CONTAINER_NAME" bash /opt/first-setup.sh
+elif [ "$CREATED" = "1" ]; then
+    echo "[start-container] SKIP_FIRST_SETUP=1, setup pertama dilewati. Jalankan manual nanti:"
+    echo "  docker cp scripts/first-setup.sh $CONTAINER_NAME:/opt/first-setup.sh"
+    echo "  docker exec $CONTAINER_NAME bash /opt/first-setup.sh"
+fi
+
 echo
 echo "[start-container] selesai. Masuk ke container dengan:"
 echo "  docker exec -it $CONTAINER_NAME bash"
