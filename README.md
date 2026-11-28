@@ -109,57 +109,6 @@ docker exec ubuntu-dev bash /opt/first-setup.sh
 
 Terakhir, cek di dalam container: `node -v && npm -v && opencode --version`
 
-## Port container bisa diakses dari host
-
-Bisa. Secara default `start-container.sh` meneruskan port **8000**
-container ke host Codespace (`-p 8000:8000` di `docker run`), jadi
-service yang jalan di dalam container di port 8000 langsung bisa
-diakses dari host Codespace di `http://localhost:8000` — **tanpa
-socat lagi**. Cek dari terminal host Codespace:
-
-```bash
-curl http://localhost:8000
-docker port ubuntu-dev
-```
-
-Dari luar Codespace (browser / laptopmu), port itu juga bisa
-diteruskan lewat tab **Ports** di VS Code / di github.com/codespaces,
-atau:
-
-```bash
-gh codespace ports forward 8000:8000
-```
-
-Dua hal yang perlu diperhatikan:
-
-1. **Service di dalam container harus listen di `0.0.0.0`, bukan
-   `127.0.0.1`.** Docker meneruskan koneksi ke IP container, bukan
-   ke loopback-nya — service yang cuma bind `127.0.0.1:8000` tetap
-   tidak bisa diakses dari host, walaupun port-nya sudah diteruskan.
-   Contoh yang benar: `python3 -m http.server 8000 --bind 0.0.0.0`.
-2. **Port tidak bisa ditambah ke container yang sudah ada** — cuma
-   bisa di `docker run`. Jadi kalau `PORTS` diubah, atau container
-   lama dibuat sebelum fitur ini ada, `start-container.sh` mendeteksi
-   itu dan membuat ulang container-nya otomatis (isi `/root` dan
-   workspace tetap aman, karena folder host-nya tidak dihapus).
-
-Tambah port lain, ganti host port, atau matikan semuanya:
-
-```bash
-# Tambah port, misal 3000 juga diteruskan
-PORTS="8000:8000 3000:3000" bash scripts/start-container.sh
-
-# Host port beda, container port tetap 8000 (kalau 8000 di host sudah dipakai)
-PORTS="8001:8000" bash scripts/start-container.sh
-
-# Matikan semua port
-PORTS="" bash scripts/start-container.sh
-```
-
-Kalau `docker run` gagal dengan `port is already allocated`, berarti
-host port-nya sudah dipakai service lain di host Codespace — ganti
-host port-nya seperti contoh di atas.
-
 ## Workspace sementara
 
 | | |
@@ -252,7 +201,6 @@ Variabel env (opsional):
 | `IMAGE_NAME` | `ubuntu-systemd` | Nama image hasil build |
 | `HOST_ROOT` | `/tmp/ubuntu-root` | Folder host untuk `/root` container |
 | `HOST_WORKSPACE` | `/tmp/ubuntu-workspace` | Folder host untuk `/root/workspace` container |
-| `PORTS` | `8000:8000` | Port container yang diteruskan ke host, dipisah spasi (`host:container`); `PORTS=""` mematikan semua |
 | `FORCE_REBUILD=1` | — | Hapus container lama, buat baru dari Dockerfile |
 | `CLEAN_ROOT=1` | — | Saat `FORCE_REBUILD`, hapus juga isi `HOST_ROOT` |
 

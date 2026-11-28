@@ -27,16 +27,6 @@
 #   HOST_WORKSPACE  folder host untuk workspace sementara
 #                   (default: /tmp/ubuntu-workspace, di-mount sebagai
 #                    /root/workspace di container)
-#   PORTS           port container yang diteruskan ke host Codespace,
-#                   dipisah spasi, format host:container
-#                   (default: "8000:8000" — service di container yang
-#                    listen di :8000 bisa diakses dari host di
-#                    http://localhost:8000, tanpa socat).
-#                   Tambah port: PORTS="8000:8000 3000:3000"
-#                   Matikan semua: PORTS=""
-#                   Catatan: service di dalam container harus listen
-#                   di 0.0.0.0, bukan 127.0.0.1 — Docker meneruskan
-#                   koneksi ke IP container, bukan ke loopback-nya.
 #   FORCE_REBUILD=1 hapus container lama lalu buat baru dari Dockerfile
 #                   (isi /root tetap aman, karena HOST_ROOT tidak dihapus
 #                    kecuali CLEAN_ROOT=1)
@@ -100,26 +90,6 @@ else
     echo "[start-container] WARNING: /dev/kvm tidak ada di host ini, container jalan tanpa KVM." >&2
 fi
 
-# --- 3b. Port yang diteruskan ke host --------------------------------------
-# `-p host:container` di `docker run` bikin service di dalam container
-# langsung bisa diakses dari host Codespace di http://localhost:<host-port>
-# — tanpa socat lagi. Port tidak bisa ditambah ke container yang sudah
-# ada (cuma bisa di `docker run`), jadi container lama yang belum punya
-# port ini dideteksi dan dibuat ulang di langkah 5.
-# ${PORTS-...} (bukan ${PORTS:-...}) supaya PORTS="" yang disengaja
-# benar-benar mematikan semua port, bukan malah balik ke default.
-PORTS="${PORTS-8000:8000}"
-PUBLISH_ARGS=()
-if [ -n "$PORTS" ]; then
-    # shellcheck disable=SC2206: PORTS sengaja dipisah spasi.
-    for MAPPING in $PORTS; do
-        PUBLISH_ARGS+=(-p "$MAPPING")
-    done
-    echo "[start-container] port diteruskan ke host Codespace: $PORTS"
-else
-    echo "[start-container] PORTS kosong, tidak ada port yang diteruskan ke host."
-fi
-
 # --- 4. Rebuild paksa (opsional) ------------------------------------------
 if [ "${FORCE_REBUILD:-0}" = "1" ] && docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
     echo "[start-container] FORCE_REBUILD=1, menghapus container lama '$CONTAINER_NAME'..."
@@ -130,19 +100,17 @@ if [ "${FORCE_REBUILD:-0}" = "1" ] && docker ps -a --format '{{.Names}}' | grep 
     fi
 fi
 
-# --- 5. Container lama tanpa mount workspace / tanpa exec di /tmp / tanpa port? ---
-# Mount dan port tidak bisa ditambah ke container yang sudah ada — cuma
-# bisa di `docker run`. Jadi kalau container lama tidak memenuhi syarat
-# di bawah, hapus dan buat ulang. Isi /root tetap aman (HOST_ROOT tidak
-# dihapus), dan isi workspace juga aman (HOST_WORKSPACE tidak dihapus).
+# --- 5. Container lama tanpa mount workspace / tanpa exec di /tmp? ---------
+# Mount tidak bisa ditambah ke container yang sudah ada — cuma bisa di
+# `docker run`. Jadi kalau container lama tidak memenuhi syarat di bawah,
+# hapus dan buat ulang. Isi /root tetap aman (HOST_ROOT tidak dihapus),
+# dan isi workspace juga aman (HOST_WORKSPACE tidak dihapus).
 #   a) Tanpa mount /root/workspace (container dari sebelum fitur itu ada).
 #   b) /tmp di-mount tanpa `exec`. Docker --tmpfs tanpa opsi default-nya
 #      rw,noexec,nosuid,nodev — dan opencode (Bun/OpenTUI) mengekstrak
 #      libopentui.so ke /tmp lalu me-load-nya, yang `noexec` tolak
 #      ("failed to map segment from shared object"). Container baru
 #      memakai --tmpfs /tmp:rw,exec,mode=1777.
-#   c) Tanpa port yang diteruskan (container dari sebelum fitur PORTS
-#      ada, atau PORTS diubah sejak container dibuat).
 if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
     NEED_RECREATE=0
     if ! docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$CONTAINER_NAME" 2>/dev/null | grep -qx "$CONTAINER_WORKSPACE"; then
@@ -153,25 +121,6 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
     if [ -n "$TMPFS_JSON" ] && [ "$TMPFS_JSON" != "null" ] && ! echo "$TMPFS_JSON" | grep -q '"/tmp":"[^"]*exec'; then
         echo "[start-container] container lama '$CONTAINER_NAME' punya /tmp tanpa exec (noexec) — opencode tidak bisa jalan di situ."
         NEED_RECREATE=1
-    fi
-    if [ -n "$PORTS" ]; then
-        PORT_BINDINGS="$(docker inspect -f '{{json .HostConfig.PortBindings}}' "$CONTAINER_NAME" 2>/dev/null || echo '')"
-        for MAPPING in $PORTS; do
-            if [[ "$MAPPING" == *:* ]]; then
-                HOST_PORT="${MAPPING%%:*}"
-                CONTAINER_PORT="${MAPPING##*:}"
-            else
-                HOST_PORT=""
-                CONTAINER_PORT="$MAPPING"
-            fi
-            if ! echo "$PORT_BINDINGS" | grep -q "\"${CONTAINER_PORT}/tcp\""; then
-                echo "[start-container] container lama '$CONTAINER_NAME' belum meneruskan port $CONTAINER_PORT ke host."
-                NEED_RECREATE=1
-            elif [ -n "$HOST_PORT" ] && ! echo "$PORT_BINDINGS" | grep -q "\"HostPort\":\"${HOST_PORT}\""; then
-                echo "[start-container] container lama '$CONTAINER_NAME' meneruskan port $CONTAINER_PORT ke host port yang beda (bukan $HOST_PORT)."
-                NEED_RECREATE=1
-            fi
-        done
     fi
     if [ "$NEED_RECREATE" = "1" ]; then
         echo "[start-container] membuat ulang container '$CONTAINER_NAME'..."
@@ -244,7 +193,6 @@ if [ "$CREATED" = "1" ]; then
         --privileged \
         --cgroupns=host \
         "${KVM_ARGS[@]}" \
-        "${PUBLISH_ARGS[@]}" \
         -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
         --tmpfs /run --tmpfs /run/lock --tmpfs /tmp:rw,exec,mode=1777 \
         -v "$HOST_ROOT:/root" \
@@ -286,9 +234,6 @@ fi
 
 echo
 echo "[start-container] selesai."
-if [ -n "$PORTS" ]; then
-    echo "Port diteruskan ke host Codespace: $PORTS — cek dari host: curl http://localhost:${PORTS%%:*}"
-fi
 echo "Workspace sementara (lebih besar, direkomendasikan dipakai): $CONTAINER_WORKSPACE"
 echo "  di host Codespace: $HOST_WORKSPACE"
 echo "Sebelum Codespace di-stop, matikan container dengan bersih:"
