@@ -222,6 +222,32 @@ docker exec ubuntu-dev bash /opt/first-setup.sh
   `--cgroupns=host` + `-v /sys/fs/cgroup:/sys/fs/cgroup:rw`
   (bukan `:ro`). Di cgroup v2 systemd butuh `:rw`.
 
+- **`opencode` crash: `Failed to initialize OpenTUI render library: Failed to open library "/tmp/.bun-...so": failed to map segment from shared object`**
+  Bukan opencode-nya yang rusak. OpenCode (Bun/OpenTUI) mengekstrak
+  `libopentui.so` ke `/tmp` lalu me-load-nya — tapi `/tmp` di container
+  lama di-mount sebagai tmpfs dengan opsi default Docker, yaitu
+  `rw,noexec,nosuid,nodev`, dan `noexec` menolak file `.so` itu
+  di-map sebagai executable. Cek di dalam container:
+  `grep ' /tmp ' /proc/mounts` — kalau ada `noexec`, itu dia.
+  Perbaikan di repo ini (dua lapis):
+  1. `start-container.sh` sekarang memakai
+     `--tmpfs /tmp:rw,exec,mode=1777`, dan container lama yang `/tmp`-nya
+     masih `noexec` dideteksi lalu dibuat ulang otomatis saat kamu
+     menjalankan `bash scripts/start-container.sh` lagi (isi `/root`
+     dan workspace tetap aman).
+  2. `first-setup.sh` mengarahkan `TMPDIR` dan `BUN_TMPDIR` ke `/var/tmp`
+     (ada di overlay, exec diizinkan) sebagai pengaman.
+  Workaround cepat tanpa rebuild (di dalam container, coba dulu):
+  ```bash
+  export TMPDIR=/var/tmp BUN_TMPDIR=/var/tmp
+  opencode
+  ```
+  Kalau itu masih gagal — OpenTUI di beberapa versi mengabaikan
+  `TMPDIR` — rebuild adalah perbaikan yang pasti:
+  ```bash
+  bash scripts/rebuild-container.sh
+  ```
+
 - **`/dev/kvm` tidak ada**
   Script tetap jalan, container tetap dibuat — cuma tanpa KVM.
   QEMU di dalam container akan jatuh ke TCG (lambat). Itu batas host

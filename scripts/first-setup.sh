@@ -56,6 +56,19 @@ npm -v
 #    print versi npm (misal "11.20.0"), exit 0, dan TIDAK menginstall
 #    apa-apa — makanya `opencode` sesudahnya jadi "command not found".
 #    Kalau mau verbose, pakai `--loglevel verbose`.
+# Temp dir cadangan untuk Bun/opencode (pengaman kalau /tmp noexec).
+# Bun/OpenTUI mengekstrak libopentui.so ke temp dir lalu me-load-nya;
+# kalau temp dir itu noexec, opencode crash dengan
+# "failed to map segment from shared object". /tmp container sekarang
+# sudah di-mount dengan exec, tapi tetap arahkan TMPDIR/BUN_TMPDIR ke
+# /var/tmp (ada di overlay, exec diizinkan) sebagai pengaman — dan
+# simpan di ~/.bashrc supaya shell interaktif berikutnya juga pakai.
+mkdir -p /var/tmp
+export TMPDIR=/var/tmp BUN_TMPDIR=/var/tmp
+if ! grep -qs 'BUN_TMPDIR' "$HOME/.bashrc"; then
+    printf '\nexport TMPDIR=/var/tmp BUN_TMPDIR=/var/tmp\n' >> "$HOME/.bashrc"
+fi
+
 echo "[first-setup] install opencode..."
 npm install --loglevel verbose -g npm@latest @opencode/cli --allow-scripts=@opencode/cli
 npm config set allow-scripts=@opencode/cli --location=user

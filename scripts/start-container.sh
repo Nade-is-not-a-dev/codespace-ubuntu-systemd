@@ -93,15 +93,30 @@ if [ "${FORCE_REBUILD:-0}" = "1" ] && docker ps -a --format '{{.Names}}' | grep 
     fi
 fi
 
-# --- 5. Container lama tanpa mount workspace? ------------------------------
-# Container yang dibuat sebelum fitur workspace ditambahkan tidak punya
-# mount /root/workspace (mount tidak bisa ditambah ke container yang
-# sudah ada — cuma bisa di `docker run`). Kalau begitu, hapus dan buat
-# ulang. Isi /root tetap aman (HOST_ROOT tidak dihapus), dan isi
-# workspace juga aman (HOST_WORKSPACE tidak dihapus).
+# --- 5. Container lama tanpa mount workspace / tanpa exec di /tmp? ---------
+# Mount tidak bisa ditambah ke container yang sudah ada — cuma bisa di
+# `docker run`. Jadi kalau container lama tidak memenuhi syarat di bawah,
+# hapus dan buat ulang. Isi /root tetap aman (HOST_ROOT tidak dihapus),
+# dan isi workspace juga aman (HOST_WORKSPACE tidak dihapus).
+#   a) Tanpa mount /root/workspace (container dari sebelum fitur itu ada).
+#   b) /tmp di-mount tanpa `exec`. Docker --tmpfs tanpa opsi default-nya
+#      rw,noexec,nosuid,nodev — dan opencode (Bun/OpenTUI) mengekstrak
+#      libopentui.so ke /tmp lalu me-load-nya, yang `noexec` tolak
+#      ("failed to map segment from shared object"). Container baru
+#      memakai --tmpfs /tmp:rw,exec,mode=1777.
 if docker ps -a --format '{{.Names}}' | grep -qx "$CONTAINER_NAME"; then
+    NEED_RECREATE=0
     if ! docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$CONTAINER_NAME" 2>/dev/null | grep -qx "$CONTAINER_WORKSPACE"; then
-        echo "[start-container] container lama '$CONTAINER_NAME' belum punya mount $CONTAINER_WORKSPACE, membuat ulang..."
+        echo "[start-container] container lama '$CONTAINER_NAME' belum punya mount $CONTAINER_WORKSPACE."
+        NEED_RECREATE=1
+    fi
+    TMPFS_JSON="$(docker inspect -f '{{json .HostConfig.Tmpfs}}' "$CONTAINER_NAME" 2>/dev/null || echo '')"
+    if [ -n "$TMPFS_JSON" ] && [ "$TMPFS_JSON" != "null" ] && ! echo "$TMPFS_JSON" | grep -q '"/tmp":"[^"]*exec'; then
+        echo "[start-container] container lama '$CONTAINER_NAME' punya /tmp tanpa exec (noexec) — opencode tidak bisa jalan di situ."
+        NEED_RECREATE=1
+    fi
+    if [ "$NEED_RECREATE" = "1" ]; then
+        echo "[start-container] membuat ulang container '$CONTAINER_NAME'..."
         docker rm -f "$CONTAINER_NAME" >/dev/null
     fi
 fi
@@ -139,7 +154,7 @@ else
         --cgroupns=host \
         "${KVM_ARGS[@]}" \
         -v /sys/fs/cgroup:/sys/fs/cgroup:rw \
-        --tmpfs /run --tmpfs /run/lock --tmpfs /tmp \
+        --tmpfs /run --tmpfs /run/lock --tmpfs /tmp:rw,exec,mode=1777 \
         -v "$HOST_ROOT:/root" \
         -v "$HOST_WORKSPACE:$CONTAINER_WORKSPACE" \
         "$IMAGE_NAME" >/dev/null
